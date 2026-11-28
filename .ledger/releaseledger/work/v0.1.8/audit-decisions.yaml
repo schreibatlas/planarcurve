@@ -1,0 +1,20 @@
+rows:
+- sha: d466d9cbba1bf3712edeca12f1d46db1ec0cabb5
+  inspected: true
+  inspected_paths:
+  - docs/api/alignment.md
+  - docs/api/cubic_path.md
+  - docs/api/index.md
+  - planarcurve/__init__.py
+  - planarcurve/alignment.py
+  - planarcurve/cubic_path.py
+  - tests/test_cubic_path_joins.py
+  - tests/test_cubic_path_state.py
+  - tests/test_monotone_alignment.py
+  observed_behavior: 'Added public APIs for monotone sequence alignment and cubic-path arc-length evaluation, sampling, and directed-join analysis, with documentation and tests'
+  public_impact: public
+  decision: accepted
+  target_entry_key: null
+  target_entry_id: null
+  notes: ''
+  stale: false

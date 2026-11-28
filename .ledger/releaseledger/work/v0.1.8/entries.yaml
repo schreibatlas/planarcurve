@@ -1,0 +1,32 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.1.8
+git_base_ref: f862b80bac7478b28c15cc9c0ba8e5594620a6c7
+git_base_sha: f862b80bac7478b28c15cc9c0ba8e5594620a6c7
+git_head_ref: d466d9cbba1bf3712edeca12f1d46db1ec0cabb5
+git_head_sha: d466d9cbba1bf3712edeca12f1d46db1ec0cabb5
+include_merges: nontrivial
+entries:
+- kind: added
+  summary: 'Added monotone sequence alignment and cubic-path arc-length and directed-join APIs'
+  status: accepted
+  source_refs:
+  - git:d466d9cbba1bf3712edeca12f1d46db1ec0cabb5
+  paths:
+  - docs/api/alignment.md
+  - docs/api/cubic_path.md
+  - docs/api/index.md
+  - planarcurve/__init__.py
+  - planarcurve/alignment.py
+  - planarcurve/cubic_path.py
+  - tests/test_cubic_path_joins.py
+  - tests/test_cubic_path_state.py
+  - tests/test_monotone_alignment.py
+  sources:
+  - git:d466d9cbba1bf3712edeca12f1d46db1ec0cabb5
+  prs: []
+  issues: []
+  contributors:
+  - '@holgern'

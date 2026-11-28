@@ -1,0 +1,1033 @@
+ docs/api/alignment.md            |  22 +++
+ docs/api/cubic_path.md           |  26 +++
+ docs/api/index.md                |   2 +
+ planarcurve/__init__.py          |  28 ++++
+ planarcurve/alignment.py         | 189 ++++++++++++++++++++++
+ planarcurve/cubic_path.py        | 330 +++++++++++++++++++++++++++++++++++++++
+ tests/test_cubic_path_joins.py   |  79 ++++++++++
+ tests/test_cubic_path_state.py   | 171 ++++++++++++++++++++
+ tests/test_monotone_alignment.py |  98 ++++++++++++
+ 9 files changed, 945 insertions(+)
+
+diff --git a/docs/api/alignment.md b/docs/api/alignment.md
+new file mode 100644
+index 0000000..1d375ef
+--- /dev/null
++++ b/docs/api/alignment.md
+@@ -0,0 +1,22 @@
++# Generic monotone alignment
++
++`monotone_alignment(local_cost, options=...)` aligns an ordered candidate sequence (matrix rows, A) with an ordered target sequence (columns, B). The caller constructs the cost matrix from its own features. PlanarCurve does not infer physical writing direction, reverse either sequence, or attach raster, handwriting, confidence, or radius semantics.
++
++The dynamic program permits only diagonal `(1, 1)`, candidate-only `(1, 0)`, and target-only `(0, 1)` moves. Indices therefore never decrease. One-sided moves charge their configured advance penalty. The result arrays contain the indices of every visited matrix cell, including repeated indices for one-sided moves. `total_cost` includes visited local costs and transition penalties; `normalized_cost` is the total divided by the number of path cells.
++
++## Open boundaries
++
++`open_left=True` permits the path to start at any matrix cell. Prefix observations from either sequence before that cell are unaligned and uncharged. `open_right=True` permits the path to end at any matrix cell, leaving suffix observations from either sequence unaligned and uncharged. With either option false, the corresponding path boundary is fixed to the matrix corner `(0, 0)` or `(N-1, M-1)`. These flags refer to the alignment path's left/start and right/end boundaries, not to a particular sequence.
++
++## Determinism and work limits
++
++Equal-cost predecessors prefer diagonal, then the one-sided move with the lower configured penalty, then candidate-only before target-only. Positive-infinite local costs forbid cells. NaN and negative infinity are rejected. If no allowed path reaches the required terminal boundary, `ValueError` is raised rather than returning a partial result.
++
++`max_cells` bounds the full `N * M` dynamic-programming problem before its working arrays are allocated. `visited_cells` reports cells examined in the search. An optional integer `band_width` constrains cells to that many target-index cells from the linearly normalized diagonal between the matrix corners. A band-constrained failure is explicit, and `max_cells` still applies to the full matrix size.
++
++```{automodule} planarcurve.alignment
++:members:
++:undoc-members:
++:show-inheritance:
++:member-order: bysource
++```
+diff --git a/docs/api/cubic_path.md b/docs/api/cubic_path.md
+new file mode 100644
+index 0000000..67042b8
+--- /dev/null
++++ b/docs/api/cubic_path.md
+@@ -0,0 +1,26 @@
++# CubicPath arc-length and directed-join APIs
++
++`CubicPath` stores an explicit starting point followed by cubic segments whose control points and endpoints are absolute. Segment order is traversal direction. IGML's relative control-point serialization is a downstream format concern and is not part of PlanarCurve.
++
++## Arc-length mapping and state
++
++`cubic_path_arc_map(path, tolerance=...)` computes the approximate length of each segment once and stores cumulative offsets, including the initial zero and final total. The map retains zero-length segments, but rejects paths with no segments or no positive finite total length. Its tolerance must be finite and positive.
++
++Use `evaluate_cubic_path_at_arclength(path_or_map, s)` to evaluate physical arc length, or pass `normalized=True` to interpret `s` as a fraction from zero to one. Values outside the requested range raise `ValueError`; endpoints are not silently clamped. Interior joins belong to the next nonzero segment, and the final endpoint belongs to the last nonzero segment. The result includes `segment_index`, `segment_t`, physical and normalized arc length, and point metadata. Arc-length inversion is refined against the cubic rather than relying on display-sampling resolution.
++
++`CubicPathState.tangent` is a unit tangent when `tangent_valid` is true. If the analytic derivative is below `tangent_epsilon`, the state reports a zero tangent, `tangent_valid=False`, and `None` heading and curvature. Heading is radians from `atan2(dy, dx)`. Curvature is analytic and signed. Compare headings with a circular difference.
++
++`sample_cubic_path_by_arclength(path_or_map, count, include_endpoints=True)` returns state objects, not only points. `count` is the number of returned states. With endpoints excluded, the samples lie strictly inside the path. A sampled state carries the same path-location metadata as direct evaluation.
++
++## Directed joins
++
++`cubic_join_metrics(left, right)` reports C0 position error and, when both endpoint derivatives are valid, the unit-tangent dot product, cross product, and signed angle. `CubicBezier` arguments provide their actual endpoints. A `CubicSegment` has no stored start point, so a segment join infers the right start from the left endpoint, as in a chained `CubicPath`.
++
++`is_directed_g1(metrics, position_tolerance=..., cross_tolerance=..., minimum_dot=0.0)` requires position compatibility, two valid tangents, a sufficiently small cross product, and a positive tangent dot product meeting `minimum_dot`. Antiparallel tangents are not directed G1, even though they share an undirected tangent line. PlanarCurve reports the join geometry and does not smooth or classify intentional turns for callers.
++
++```{automodule} planarcurve.cubic_path
++:members:
++:undoc-members:
++:show-inheritance:
++:member-order: bysource
++```
+diff --git a/docs/api/index.md b/docs/api/index.md
+index 51105f6..e172b8e 100644
+--- a/docs/api/index.md
++++ b/docs/api/index.md
+@@ -10,6 +10,8 @@ The reference is grouped by capability. Core modules require NumPy. Optional mod
+ types
+ polyline
+ bezier
++cubic_path
++alignment
+ trajectory
+ transforms
+ ```
+diff --git a/planarcurve/__init__.py b/planarcurve/__init__.py
+index ee42386..af555f4 100644
+--- a/planarcurve/__init__.py
++++ b/planarcurve/__init__.py
+@@ -1,5 +1,21 @@
+ """Planar curve and trajectory mathematics."""
+ 
++from .alignment import (
++    AlignmentWorkLimitError,
++    MonotoneAlignmentOptions,
++    MonotoneAlignmentResult,
++    monotone_alignment,
++)
++from .cubic_path import (
++    CubicJoinMetrics,
++    CubicPathArcMap,
++    CubicPathState,
++    cubic_join_metrics,
++    cubic_path_arc_map,
++    evaluate_cubic_path_at_arclength,
++    is_directed_g1,
++    sample_cubic_path_by_arclength,
++)
+ from .descriptors import (
+     TrajectoryDescriptor,
+     descriptor_distance,
+@@ -59,6 +75,13 @@ except ImportError:  # source tree before setuptools_scm generated _version.py
+ 
+ __all__ = [
+     "Affine2D",
++    "AlignmentWorkLimitError",
++    "MonotoneAlignmentOptions",
++    "MonotoneAlignmentResult",
++    "monotone_alignment",
++    "CubicPathArcMap",
++    "CubicPathState",
++    "CubicJoinMetrics",
+     "CubicBezier",
+     "CubicPath",
+     "FloatArray",
+@@ -95,6 +118,11 @@ __all__ = [
+     "evaluate_trajectory_chain",
+     "reverse_trajectory",
+     "trajectory_chain_to_cubic_path",
++    "cubic_path_arc_map",
++    "evaluate_cubic_path_at_arclength",
++    "sample_cubic_path_by_arclength",
++    "cubic_join_metrics",
++    "is_directed_g1",
+     "TrajectoryDescriptor",
+     "transform_cubic_path",
+     "descriptor_distance",
+diff --git a/planarcurve/alignment.py b/planarcurve/alignment.py
+new file mode 100644
+index 0000000..393d3a9
+--- /dev/null
++++ b/planarcurve/alignment.py
+@@ -0,0 +1,189 @@
++"""Deterministic, bounded monotone alignment over caller-provided costs."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++
++import numpy as np
++from numpy.typing import ArrayLike, NDArray
++
++from .types import _require_integer
++
++
++class AlignmentWorkLimitError(RuntimeError):
++    """Raised when a requested alignment exceeds its configured cell budget."""
++
++
++@dataclass(frozen=True)
++class MonotoneAlignmentOptions:
++    """Costs and work constraints for :func:`monotone_alignment`.
++
++    ``open_left`` permits the alignment to start at any matrix cell, leaving
++    leading observations from either sequence unaligned without penalty.
++    ``open_right`` permits it to end at any matrix cell, leaving trailing
++    observations from either sequence unaligned without penalty.
++    ``band_width`` constrains cells to this many target-index cells from the
++    normalized diagonal between the matrix corners.
++    """
++
++    open_left: bool = False
++    open_right: bool = False
++    diagonal_penalty: float = 0.0
++    advance_a_penalty: float = 1.0
++    advance_b_penalty: float = 1.0
++    max_cells: int = 1_000_000
++    band_width: int | None = None
++
++    def __post_init__(self) -> None:
++        for value, name in (
++            (self.open_left, "open_left"),
++            (self.open_right, "open_right"),
++        ):
++            if not isinstance(value, (bool, np.bool_)):
++                raise ValueError(f"{name} must be a boolean")
++        for value, name in (
++            (self.diagonal_penalty, "diagonal_penalty"),
++            (self.advance_a_penalty, "advance_a_penalty"),
++            (self.advance_b_penalty, "advance_b_penalty"),
++        ):
++            if not np.isfinite(value) or value < 0.0:
++                raise ValueError(f"{name} must be finite and non-negative")
++        object.__setattr__(
++            self, "max_cells", _require_integer(self.max_cells, name="max_cells", minimum=1)
++        )
++        if self.band_width is not None:
++            object.__setattr__(
++                self,
++                "band_width",
++                _require_integer(self.band_width, name="band_width", minimum=0),
++            )
++
++
++@dataclass(frozen=True)
++class MonotoneAlignmentResult:
++    """An optimal ordered alignment path and its accumulated local cost."""
++
++    a_indices: NDArray[np.intp]
++    b_indices: NDArray[np.intp]
++    total_cost: float
++    normalized_cost: float
++    visited_cells: int
++    start: tuple[int, int]
++    end: tuple[int, int]
++
++
++def _in_band(i: int, j: int, shape: tuple[int, int], width: int | None) -> bool:
++    if width is None or shape[0] == 1 or shape[1] == 1:
++        return True
++    expected_j = i * (shape[1] - 1) / (shape[0] - 1)
++    return abs(j - expected_j) <= width
++
++
++def monotone_alignment(
++    local_cost: ArrayLike,
++    *,
++    options: MonotoneAlignmentOptions | None = None,
++) -> MonotoneAlignmentResult:
++    """Find a minimum-cost path through a 2D local-cost matrix.
++
++    Allowed moves are diagonal ``(1, 1)``, candidate-only ``(1, 0)``, and
++    target-only ``(0, 1)``. The returned index arrays contain every visited
++    matrix cell, including repeated indices for one-sided advances. Ties prefer
++    diagonal moves, then the one-sided move with the lower configured penalty,
++    then candidate-only before target-only. Positive-infinite cells are
++    forbidden; NaN and negative-infinite costs are invalid.
++    """
++    selected = MonotoneAlignmentOptions() if options is None else options
++    if not isinstance(selected, MonotoneAlignmentOptions):
++        raise TypeError("options must be MonotoneAlignmentOptions")
++    costs = np.asarray(local_cost, dtype=float)
++    if costs.ndim != 2 or costs.shape[0] == 0 or costs.shape[1] == 0:
++        raise ValueError("local_cost must be a non-empty two-dimensional matrix")
++    if np.isnan(costs).any() or np.isneginf(costs).any():
++        raise ValueError("local_cost must not contain NaN or negative infinity")
++    n_rows, n_cols = costs.shape
++    required_cells = n_rows * n_cols
++    if required_cells > selected.max_cells:
++        raise AlignmentWorkLimitError(
++            f"alignment requires {required_cells} cells, exceeding max_cells={selected.max_cells}"
++        )
++
++    accumulated = np.full(costs.shape, np.inf, dtype=float)
++    parent_i = np.full(costs.shape, -1, dtype=np.intp)
++    parent_j = np.full(costs.shape, -1, dtype=np.intp)
++    visited_cells = 0
++
++    for i in range(n_rows):
++        for j in range(n_cols):
++            if not _in_band(i, j, costs.shape, selected.band_width):
++                continue
++            visited_cells += 1
++            local = costs[i, j]
++            if np.isposinf(local):
++                continue
++
++            predecessors: list[tuple[float, int, int]] = []
++            if i > 0 and j > 0:
++                predecessors.append((selected.diagonal_penalty, i - 1, j - 1))
++            one_sided = []
++            if i > 0:
++                one_sided.append((selected.advance_a_penalty, 1, i - 1, j))
++            if j > 0:
++                one_sided.append((selected.advance_b_penalty, 2, i, j - 1))
++            one_sided.sort(key=lambda item: (item[0], item[1]))
++            predecessors.extend((penalty, pi, pj) for penalty, _, pi, pj in one_sided)
++            best_cost = np.inf
++            best_parent: tuple[int, int] | None = None
++            for penalty, pi, pj in predecessors:
++                previous = accumulated[pi, pj]
++                candidate = previous + penalty + local
++                if candidate < best_cost:
++                    best_cost = candidate
++                    best_parent = (pi, pj)
++
++            is_closed_start = i == 0 and j == 0
++            is_open_start = selected.open_left
++            if (is_closed_start or is_open_start) and local < best_cost:
++                best_cost = float(local)
++                best_parent = None
++
++            accumulated[i, j] = best_cost
++            if best_parent is not None:
++                parent_i[i, j], parent_j[i, j] = best_parent
++
++    terminals = [
++        (i, j)
++        for i in range(n_rows)
++        for j in range(n_cols)
++        if (selected.open_right or (i == n_rows - 1 and j == n_cols - 1))
++        and _in_band(i, j, costs.shape, selected.band_width)
++        and np.isfinite(accumulated[i, j])
++    ]
++    if not terminals:
++        raise ValueError("no feasible monotone alignment reaches an allowed terminal cell")
++    end = min(terminals, key=lambda cell: accumulated[cell])
++    if not np.isfinite(accumulated[end]):
++        raise ValueError("no feasible monotone alignment reaches the terminal cell")
++
++    path: list[tuple[int, int]] = []
++    current = end
++    while True:
++        path.append(current)
++        pi = int(parent_i[current])
++        pj = int(parent_j[current])
++        if pi < 0 or pj < 0:
++            break
++        current = (pi, pj)
++    path.reverse()
++    a_indices = np.fromiter((cell[0] for cell in path), dtype=np.intp)
++    b_indices = np.fromiter((cell[1] for cell in path), dtype=np.intp)
++    total_cost = float(accumulated[end])
++    return MonotoneAlignmentResult(
++        a_indices=a_indices,
++        b_indices=b_indices,
++        total_cost=total_cost,
++        normalized_cost=total_cost / len(path),
++        visited_cells=visited_cells,
++        start=path[0],
++        end=end,
++    )
+diff --git a/planarcurve/cubic_path.py b/planarcurve/cubic_path.py
+new file mode 100644
+index 0000000..a93c36d
+--- /dev/null
++++ b/planarcurve/cubic_path.py
+@@ -0,0 +1,330 @@
++"""Arc-length state evaluation for directed, multi-segment cubic paths."""
++
++from __future__ import annotations
++
++import math
++from bisect import bisect_right
++from dataclasses import dataclass, field
++
++import numpy as np
++
++from .bezier import (
++    cubic_derivative,
++    cubic_length,
++    cubic_second_derivative,
++    evaluate_cubic,
++    split_cubic,
++)
++from .types import (
++    CubicBezier,
++    CubicPath,
++    CubicSegment,
++    FloatArray,
++    Point2D,
++    _require_integer,
++)
++
++
++@dataclass(frozen=True)
++class CubicPathArcMap:
++    """Reusable approximate segment-length map for a :class:`CubicPath`.
++
++    ``cumulative_lengths`` contains the initial zero followed by one cumulative
++    offset per segment. Lengths use the absolute tolerance recorded here.
++    """
++
++    path: CubicPath
++    segment_lengths: tuple[float, ...]
++    cumulative_lengths: tuple[float, ...]
++    total_length: float
++    tolerance: float
++    _beziers: tuple[CubicBezier, ...] = field(repr=False, compare=False)
++
++
++@dataclass(frozen=True)
++class CubicPathState:
++    """Analytic state at one physical or normalized path arc length."""
++
++    point: Point2D
++    tangent: Point2D
++    tangent_valid: bool
++    heading_rad: float | None
++    curvature: float | None
++    segment_index: int
++    segment_t: float
++    arc_length: float
++    normalized_arc_length: float
++
++
++@dataclass(frozen=True)
++class CubicJoinMetrics:
++    """Position and directed tangent relationship at a cubic join."""
++
++    position_error: float
++    left_tangent_valid: bool
++    right_tangent_valid: bool
++    tangent_dot: float | None
++    tangent_cross: float | None
++    angle_rad: float | None
++
++
++def cubic_path_arc_map(path: CubicPath, *, tolerance: float = 1e-6) -> CubicPathArcMap:
++    """Build a reusable arc-length map for a non-degenerate cubic path.
++
++    The path direction is its stored segment order. Zero-length segments are
++    retained in the map and skipped deterministically during traversal.
++    """
++    if not isinstance(path, CubicPath):
++        raise TypeError("path must be a CubicPath")
++    if not np.isfinite(tolerance) or tolerance <= 0.0:
++        raise ValueError("tolerance must be positive and finite")
++    beziers = tuple(path.to_beziers())
++    if not beziers:
++        raise ValueError("path must contain at least one cubic segment")
++
++    segment_lengths = tuple(cubic_length(curve, tolerance=float(tolerance)) for curve in beziers)
++    cumulative_lengths = [0.0]
++    for length in segment_lengths:
++        cumulative_lengths.append(cumulative_lengths[-1] + length)
++    total_length = cumulative_lengths[-1]
++    if not np.isfinite(total_length) or total_length <= 0.0:
++        raise ValueError("path must have positive finite arc length")
++    return CubicPathArcMap(
++        path=path,
++        segment_lengths=segment_lengths,
++        cumulative_lengths=tuple(cumulative_lengths),
++        total_length=total_length,
++        tolerance=float(tolerance),
++        _beziers=beziers,
++    )
++
++
++def _partial_length(curve: CubicBezier, t: float, tolerance: float) -> float:
++    if t <= 0.0:
++        return 0.0
++    if t >= 1.0:
++        return cubic_length(curve, tolerance=tolerance)
++    left, _ = split_cubic(curve, t)
++    return cubic_length(left, tolerance=tolerance)
++
++
++def _parameter_at_length(
++    curve: CubicBezier, target: float, length: float, tolerance: float
++) -> float:
++    if target <= 0.0:
++        return 0.0
++    if target >= length:
++        return 1.0
++    low, high = 0.0, 1.0
++    for _ in range(48):
++        middle = (low + high) / 2.0
++        if _partial_length(curve, middle, tolerance) < target:
++            low = middle
++        else:
++            high = middle
++    return (low + high) / 2.0
++
++
++def evaluate_cubic_path_at_arclength(
++    path_or_map: CubicPath | CubicPathArcMap,
++    arc_length: float,
++    *,
++    normalized: bool = False,
++    tangent_epsilon: float = 1e-12,
++) -> CubicPathState:
++    """Evaluate directed path position and differential state at arc length.
++
++    Physical arc lengths must lie in ``[0, total_length]``. With
++    ``normalized=True``, ``arc_length`` is a fraction in ``[0, 1]``. Endpoints
++    are not silently clamped. At an interior join, the following nonzero
++    segment owns the state; the final endpoint belongs to the last nonzero
++    segment.
++    """
++    arc_map = (
++        path_or_map if isinstance(path_or_map, CubicPathArcMap) else cubic_path_arc_map(path_or_map)
++    )
++    if not np.isfinite(arc_length):
++        raise ValueError("arc_length must be finite")
++    if not np.isfinite(tangent_epsilon) or tangent_epsilon < 0.0:
++        raise ValueError("tangent_epsilon must be finite and non-negative")
++    requested = float(arc_length)
++    if normalized:
++        if not 0.0 <= requested <= 1.0:
++            raise ValueError("normalized arc_length must lie in [0, 1]")
++        distance = requested * arc_map.total_length
++    else:
++        distance = requested
++        if not 0.0 <= distance <= arc_map.total_length:
++            raise ValueError("arc_length must lie in [0, total_length]")
++
++    lengths = arc_map.segment_lengths
++    beziers = arc_map._beziers
++    cumulative = arc_map.cumulative_lengths
++    if distance == arc_map.total_length:
++        segment_index = max(index for index, length in enumerate(lengths) if length > 0.0)
++        segment_t = 1.0
++    else:
++        segment_index = bisect_right(cumulative, distance) - 1
++        while segment_index < len(lengths) and lengths[segment_index] == 0.0:
++            segment_index += 1
++        within_segment = distance - cumulative[segment_index]
++        curve = beziers[segment_index]
++        segment_t = _parameter_at_length(
++            curve, within_segment, lengths[segment_index], arc_map.tolerance
++        )
++
++    curve = beziers[segment_index]
++    point_array = evaluate_cubic(curve, np.array([segment_t], dtype=float))[0]
++    derivative = cubic_derivative(curve, np.array([segment_t], dtype=float))[0]
++    speed = float(np.linalg.norm(derivative))
++    if speed > tangent_epsilon:
++        tangent = derivative / speed
++        heading_rad: float | None = math.atan2(float(derivative[1]), float(derivative[0]))
++        second = cubic_second_derivative(curve, np.array([segment_t], dtype=float))[0]
++        cross = float(derivative[0] * second[1] - derivative[1] * second[0])
++        curvature: float | None = cross / speed**3
++    else:
++        tangent = np.zeros(2, dtype=float)
++        heading_rad = None
++        curvature = None
++
++    return CubicPathState(
++        point=(float(point_array[0]), float(point_array[1])),
++        tangent=(float(tangent[0]), float(tangent[1])),
++        tangent_valid=speed > tangent_epsilon,
++        heading_rad=heading_rad,
++        curvature=curvature,
++        segment_index=segment_index,
++        segment_t=segment_t,
++        arc_length=distance,
++        normalized_arc_length=distance / arc_map.total_length,
++    )
++
++
++def sample_cubic_path_by_arclength(
++    path_or_map: CubicPath | CubicPathArcMap,
++    count: int,
++    *,
++    include_endpoints: bool = True,
++) -> tuple[CubicPathState, ...]:
++    """Return states at uniformly spaced path arc lengths.
++
++    ``count`` is the total number of returned states. When endpoints are
++    excluded, samples are evenly spaced strictly inside the path.
++    """
++    count = _require_integer(count, name="count", minimum=0)
++    if not isinstance(include_endpoints, (bool, np.bool_)):
++        raise ValueError("include_endpoints must be a boolean")
++    arc_map = (
++        path_or_map if isinstance(path_or_map, CubicPathArcMap) else cubic_path_arc_map(path_or_map)
++    )
++    if count == 0:
++        return ()
++    if include_endpoints:
++        distances: FloatArray = np.linspace(0.0, arc_map.total_length, count)
++    else:
++        distances = arc_map.total_length * np.arange(1, count + 1, dtype=float) / (count + 1)
++    return tuple(
++        evaluate_cubic_path_at_arclength(arc_map, float(distance)) for distance in distances
++    )
++
++
++def cubic_join_metrics(
++    left_bezier_or_segment: CubicBezier | CubicSegment,
++    right_bezier_or_segment: CubicBezier | CubicSegment,
++    *,
++    tangent_epsilon: float = 1e-12,
++) -> CubicJoinMetrics:
++    """Measure C0 error and directed tangent compatibility at a join.
++
++    A ``CubicBezier`` supplies its actual endpoint. A ``CubicSegment`` has no
++    stored start point, so its start is inferred from the left endpoint, matching
++    the absolute chained-segment representation used by :class:`CubicPath`.
++    Tangent dot and cross values are computed from unit tangents.
++    """
++    accepted = (CubicBezier, CubicSegment)
++    if not isinstance(left_bezier_or_segment, accepted) or not isinstance(
++        right_bezier_or_segment, accepted
++    ):
++        raise TypeError("join inputs must be CubicBezier or CubicSegment values")
++    if not np.isfinite(tangent_epsilon) or tangent_epsilon < 0.0:
++        raise ValueError("tangent_epsilon must be finite and non-negative")
++
++    left_end = np.asarray(
++        left_bezier_or_segment.p3
++        if isinstance(left_bezier_or_segment, CubicBezier)
++        else left_bezier_or_segment.end,
++        dtype=float,
++    )
++    if isinstance(right_bezier_or_segment, CubicBezier):
++        right_start = np.asarray(right_bezier_or_segment.p0, dtype=float)
++        right_derivative = cubic_derivative(right_bezier_or_segment, np.array([0.0]))[0]
++    else:
++        right_start = left_end
++        right_derivative = 3.0 * (np.asarray(right_bezier_or_segment.c1) - right_start)
++
++    if isinstance(left_bezier_or_segment, CubicBezier):
++        left_derivative = cubic_derivative(left_bezier_or_segment, np.array([1.0]))[0]
++    else:
++        left_derivative = 3.0 * (
++            np.asarray(left_bezier_or_segment.end) - np.asarray(left_bezier_or_segment.c2)
++        )
++    left_speed = float(np.linalg.norm(left_derivative))
++    right_speed = float(np.linalg.norm(right_derivative))
++    left_valid = left_speed > tangent_epsilon
++    right_valid = right_speed > tangent_epsilon
++
++    tangent_dot: float | None = None
++    tangent_cross: float | None = None
++    angle_rad: float | None = None
++    if left_valid and right_valid:
++        left_tangent = left_derivative / left_speed
++        right_tangent = right_derivative / right_speed
++        tangent_dot = float(np.dot(left_tangent, right_tangent))
++        tangent_cross = float(
++            left_tangent[0] * right_tangent[1] - left_tangent[1] * right_tangent[0]
++        )
++        angle_rad = math.atan2(tangent_cross, tangent_dot)
++
++    return CubicJoinMetrics(
++        position_error=float(np.linalg.norm(left_end - right_start)),
++        left_tangent_valid=left_valid,
++        right_tangent_valid=right_valid,
++        tangent_dot=tangent_dot,
++        tangent_cross=tangent_cross,
++        angle_rad=angle_rad,
++    )
++
++
++def is_directed_g1(
++    metrics: CubicJoinMetrics,
++    *,
++    position_tolerance: float,
++    cross_tolerance: float,
++    minimum_dot: float = 0.0,
++) -> bool:
++    """Return whether metrics satisfy position-compatible directed G1 continuity.
++
++    Both tangents must be valid and aligned, and their dot product must be
++    positive. Antiparallel tangents are therefore never accepted as G1.
++    """
++    if not isinstance(metrics, CubicJoinMetrics):
++        raise TypeError("metrics must be CubicJoinMetrics")
++    for value, name in (
++        (position_tolerance, "position_tolerance"),
++        (cross_tolerance, "cross_tolerance"),
++    ):
++        if not np.isfinite(value) or value < 0.0:
++            raise ValueError(f"{name} must be finite and non-negative")
++    if not np.isfinite(minimum_dot) or not 0.0 <= minimum_dot <= 1.0:
++        raise ValueError("minimum_dot must lie in [0, 1]")
++    return bool(
++        metrics.position_error <= position_tolerance
++        and metrics.left_tangent_valid
++        and metrics.right_tangent_valid
++        and metrics.tangent_cross is not None
++        and abs(metrics.tangent_cross) <= cross_tolerance
++        and metrics.tangent_dot is not None
++        and metrics.tangent_dot > 0.0
++        and metrics.tangent_dot >= minimum_dot
++    )
+diff --git a/tests/test_cubic_path_joins.py b/tests/test_cubic_path_joins.py
+new file mode 100644
+index 0000000..501a450
+--- /dev/null
++++ b/tests/test_cubic_path_joins.py
+@@ -0,0 +1,79 @@
++import pytest
++
++from planarcurve import (
++    CubicBezier,
++    CubicSegment,
++    cubic_join_metrics,
++    is_directed_g1,
++)
++
++
++def test_exact_c0_and_directed_g1_join():
++    left = CubicBezier((0.0, 0.0), (1.0 / 3.0, 0.0), (2.0 / 3.0, 0.0), (1.0, 0.0))
++    right = CubicBezier((1.0, 0.0), (4.0 / 3.0, 0.0), (5.0 / 3.0, 0.0), (2.0, 0.0))
++
++    metrics = cubic_join_metrics(left, right)
++
++    assert metrics.position_error == pytest.approx(0.0)
++    assert metrics.tangent_dot == pytest.approx(1.0)
++    assert metrics.tangent_cross == pytest.approx(0.0)
++    assert metrics.angle_rad == pytest.approx(0.0)
++    assert is_directed_g1(metrics, position_tolerance=0.0, cross_tolerance=1e-12)
++
++
++def test_small_position_error_can_be_accepted_with_explicit_tolerance():
++    left = CubicBezier((0.0, 0.0), (1.0 / 3.0, 0.0), (2.0 / 3.0, 0.0), (1.0, 0.0))
++    right = CubicBezier(
++        (1.0001, 0.0),
++        (4.0 / 3.0 + 0.0001, 0.0),
++        (5.0 / 3.0 + 0.0001, 0.0),
++        (2.0001, 0.0),
++    )
++
++    metrics = cubic_join_metrics(left, right)
++
++    assert metrics.position_error == pytest.approx(1e-4)
++    assert is_directed_g1(metrics, position_tolerance=2e-4, cross_tolerance=1e-12)
++    assert not is_directed_g1(metrics, position_tolerance=1e-5, cross_tolerance=1e-12)
++
++
++def test_antiparallel_tangents_are_not_directed_g1():
++    left = CubicBezier((0.0, 0.0), (1.0 / 3.0, 0.0), (2.0 / 3.0, 0.0), (1.0, 0.0))
++    reversed_right = CubicBezier(
++        (1.0, 0.0),
++        (2.0 / 3.0, 0.0),
++        (1.0 / 3.0, 0.0),
++        (0.0, 0.0),
++    )
++
++    metrics = cubic_join_metrics(left, reversed_right)
++
++    assert metrics.tangent_dot == pytest.approx(-1.0)
++    assert abs(metrics.tangent_cross) == pytest.approx(0.0, abs=1e-12)
++    assert not is_directed_g1(metrics, position_tolerance=0.0, cross_tolerance=1e-12)
++
++
++def test_nonzero_join_angle_and_degenerate_tangents_are_distinguished():
++    left = CubicBezier((0.0, 0.0), (1.0 / 3.0, 0.0), (2.0 / 3.0, 0.0), (1.0, 0.0))
++    turning_right = CubicBezier((1.0, 0.0), (1.0, 1.0 / 3.0), (1.0, 2.0 / 3.0), (1.0, 1.0))
++    turn = cubic_join_metrics(left, turning_right)
++    assert turn.angle_rad == pytest.approx(1.57079632679)
++    assert not is_directed_g1(turn, position_tolerance=0.0, cross_tolerance=1e-12)
++
++    degenerate_left = CubicBezier((0.0, 0.0), (1.0 / 3.0, 0.0), (1.0, 0.0), (1.0, 0.0))
++    degenerate = cubic_join_metrics(degenerate_left, turning_right)
++    assert not degenerate.left_tangent_valid
++    assert degenerate.right_tangent_valid
++    assert degenerate.tangent_dot is None
++    assert degenerate.angle_rad is None
++    assert not is_directed_g1(degenerate, position_tolerance=0.0, cross_tolerance=1.0)
++
++
++def test_segment_inputs_use_the_implied_chain_join():
++    left = CubicSegment((1.0 / 3.0, 0.0), (2.0 / 3.0, 0.0), (1.0, 0.0))
++    right = CubicSegment((4.0 / 3.0, 0.0), (5.0 / 3.0, 0.0), (2.0, 0.0))
++
++    metrics = cubic_join_metrics(left, right)
++
++    assert metrics.position_error == 0.0
++    assert is_directed_g1(metrics, position_tolerance=0.0, cross_tolerance=0.0)
+diff --git a/tests/test_cubic_path_state.py b/tests/test_cubic_path_state.py
+new file mode 100644
+index 0000000..f84c781
+--- /dev/null
++++ b/tests/test_cubic_path_state.py
+@@ -0,0 +1,171 @@
++import numpy as np
++import pytest
++
++from planarcurve import (
++    CubicBezier,
++    CubicPath,
++    CubicSegment,
++    cubic_path_arc_map,
++    evaluate_cubic_path_at_arclength,
++    sample_cubic_path_by_arclength,
++)
++from planarcurve.bezier import evaluate_cubic
++
++
++def _line_segment(start, end):
++    start = np.asarray(start, dtype=float)
++    end = np.asarray(end, dtype=float)
++    return CubicSegment(
++        tuple(start + (end - start) / 3.0),
++        tuple(start + 2.0 * (end - start) / 3.0),
++        tuple(end),
++    )
++
++
++def test_multisegment_arc_map_and_normalized_state_are_deterministic():
++    path = CubicPath(
++        (0.0, 0.0),
++        (_line_segment((0.0, 0.0), (1.0, 0.0)), _line_segment((1.0, 0.0), (5.0, 0.0))),
++    )
++    arc_map = cubic_path_arc_map(path)
++
++    assert arc_map.segment_lengths == pytest.approx((1.0, 4.0), abs=1e-6)
++    assert arc_map.total_length == pytest.approx(sum(arc_map.segment_lengths))
++    assert arc_map.cumulative_lengths == pytest.approx((0.0, 1.0, 5.0))
++
++    start = evaluate_cubic_path_at_arclength(arc_map, 0.0, normalized=True)
++    join = evaluate_cubic_path_at_arclength(arc_map, 0.2, normalized=True)
++    end = evaluate_cubic_path_at_arclength(arc_map, 1.0, normalized=True)
++    assert start.point == pytest.approx((0.0, 0.0))
++    assert start.segment_index == 0
++    assert start.segment_t == pytest.approx(0.0)
++    assert join.point == pytest.approx((1.0, 0.0), abs=1e-6)
++    assert join.segment_index == 1
++    assert join.segment_t == pytest.approx(0.0, abs=1e-6)
++    assert end.point == pytest.approx((5.0, 0.0))
++    assert end.segment_index == 1
++    assert end.segment_t == pytest.approx(1.0)
++
++    anchor = evaluate_cubic_path_at_arclength(arc_map, 0.73, normalized=True)
++    repeated = evaluate_cubic_path_at_arclength(arc_map, 0.73, normalized=True)
++    assert (anchor.segment_index, anchor.segment_t, anchor.point) == (
++        repeated.segment_index,
++        repeated.segment_t,
++        repeated.point,
++    )
++    assert anchor.point == pytest.approx((3.65, 0.0), abs=1e-6)
++    assert anchor.tangent_valid
++    assert anchor.tangent == pytest.approx((1.0, 0.0))
++    assert anchor.heading_rad == pytest.approx(0.0)
++    assert anchor.curvature == pytest.approx(0.0, abs=1e-12)
++
++
++def test_arc_sampling_resolution_does_not_change_anchor_evaluation():
++    path = CubicPath((0.0, 0.0), (_line_segment((0.0, 0.0), (3.0, 4.0)),))
++    direct = evaluate_cubic_path_at_arclength(path, 0.4, normalized=True)
++    sparse = sample_cubic_path_by_arclength(path, 6)
++    dense = sample_cubic_path_by_arclength(path, 31)
++
++    assert sparse[2].point == pytest.approx((1.2, 1.6), abs=1e-6)
++    assert dense[12].point == pytest.approx((1.2, 1.6), abs=1e-6)
++    assert direct.point == pytest.approx((1.2, 1.6), abs=1e-6)
++    assert sample_cubic_path_by_arclength(path, 0) == ()
++
++
++def test_signed_curvature_and_heading_are_analytic():
++    path = CubicPath((0.0, 0.0), (CubicSegment((1.0, 0.0), (1.0, 1.0), (0.0, 1.0)),))
++
++    state = evaluate_cubic_path_at_arclength(path, 0.5, normalized=True)
++
++    assert state.tangent_valid
++    assert state.heading_rad == pytest.approx(np.pi / 2.0)
++    assert state.curvature is not None and state.curvature > 0.0
++
++
++def test_degenerate_derivative_is_explicit_and_degenerate_path_fails():
++    cusp_start = CubicPath((0.0, 0.0), (CubicSegment((0.0, 0.0), (1.0, 0.0), (1.0, 0.0)),))
++    state = evaluate_cubic_path_at_arclength(cusp_start, 0.0)
++
++    assert not state.tangent_valid
++    assert state.tangent == (0.0, 0.0)
++    assert state.heading_rad is None
++    assert state.curvature is None
++
++    degenerate = CubicPath((0.0, 0.0), (CubicSegment((0.0, 0.0), (0.0, 0.0), (0.0, 0.0)),))
++    with pytest.raises(ValueError, match="positive finite arc length"):
++        cubic_path_arc_map(degenerate)
++
++
++def test_arc_length_inputs_and_tolerance_are_validated():
++    path = CubicPath((0.0, 0.0), (_line_segment((0.0, 0.0), (1.0, 0.0)),))
++
++    with pytest.raises(ValueError, match="tolerance"):
++        cubic_path_arc_map(path, tolerance=0.0)
++    with pytest.raises(ValueError, match="normalized"):
++        evaluate_cubic_path_at_arclength(path, 1.01, normalized=True)
++    with pytest.raises(ValueError, match="total_length"):
++        evaluate_cubic_path_at_arclength(path, 1.01)
++
++
++def _path_from_bezier(curve):
++    return CubicPath(curve.p0, (CubicSegment(curve.p1, curve.p2, curve.p3),))
++
++
++def test_seeded_arc_states_match_bezier_points_and_finite_difference_tangents():
++    rng = np.random.default_rng(7231)
++    curve = CubicBezier(*(tuple(point) for point in rng.normal(size=(4, 2))))
++    path = _path_from_bezier(curve)
++
++    for fraction in (0.17, 0.43, 0.81):
++        state = evaluate_cubic_path_at_arclength(path, fraction, normalized=True)
++        parameter = state.segment_t
++        expected = evaluate_cubic(curve, np.array([parameter]))[0]
++        finite_difference = (
++            evaluate_cubic(curve, np.array([parameter + 1e-6]))[0]
++            - evaluate_cubic(curve, np.array([parameter - 1e-6]))[0]
++        )
++        finite_difference /= np.linalg.norm(finite_difference)
++
++        assert state.segment_index == 0
++        assert state.point == pytest.approx(expected, abs=1e-10)
++        assert state.tangent == pytest.approx(finite_difference, abs=1e-7)
++
++
++def test_curvature_is_translation_invariant_and_scales_with_inverse_length():
++    curve = CubicBezier((0.0, 0.0), (0.4, 1.2), (1.5, 1.8), (2.0, 0.1))
++    original = evaluate_cubic_path_at_arclength(_path_from_bezier(curve), 0.41, normalized=True)
++    scale = 3.7
++    shift = np.array([11.0, -8.0])
++    transformed_points = tuple(
++        tuple(scale * np.asarray(point) + shift)
++        for point in (curve.p0, curve.p1, curve.p2, curve.p3)
++    )
++    transformed = CubicBezier(*transformed_points)
++    moved = evaluate_cubic_path_at_arclength(_path_from_bezier(transformed), 0.41, normalized=True)
++
++    assert original.curvature is not None
++    assert moved.curvature == pytest.approx(original.curvature / scale, rel=2e-5)
++    assert np.sign(moved.curvature) == np.sign(original.curvature)
++
++
++def test_reversed_curve_preserves_stored_direction_and_heading_wraps_in_radians():
++    curve = CubicBezier((0.0, 0.0), (0.4, 0.2), (1.2, 1.4), (2.0, 1.0))
++    forward = _path_from_bezier(curve)
++    reversed_curve = CubicBezier(curve.p3, curve.p2, curve.p1, curve.p0)
++    reverse = _path_from_bezier(reversed_curve)
++    forward_start = evaluate_cubic_path_at_arclength(forward, 0.0)
++    forward_end = evaluate_cubic_path_at_arclength(forward, 1.0, normalized=True)
++    reverse_start = evaluate_cubic_path_at_arclength(reverse, 0.0)
++
++    assert reverse_start.point == pytest.approx(forward_end.point)
++    assert reverse_start.tangent == pytest.approx(-np.asarray(forward_end.tangent))
++
++    leftward = CubicBezier(
++        (0.0, 0.0),
++        (-1.0 / 3.0, -1e-5),
++        (-2.0 / 3.0, -2e-5),
++        (-1.0, -3e-5),
++    )
++    heading = evaluate_cubic_path_at_arclength(_path_from_bezier(leftward), 0.0).heading_rad
++    assert forward_start.heading_rad is not None
++    assert heading is not None and -np.pi < heading < -np.pi + 1e-3
+diff --git a/tests/test_monotone_alignment.py b/tests/test_monotone_alignment.py
+new file mode 100644
+index 0000000..1cfe799
+--- /dev/null
++++ b/tests/test_monotone_alignment.py
+@@ -0,0 +1,98 @@
++import numpy as np
++import pytest
++
++from planarcurve import (
++    AlignmentWorkLimitError,
++    MonotoneAlignmentOptions,
++    monotone_alignment,
++)
++
++
++def test_identical_sequences_use_diagonal_path():
++    result = monotone_alignment(np.zeros((3, 3)))
++
++    assert result.a_indices.tolist() == [0, 1, 2]
++    assert result.b_indices.tolist() == [0, 1, 2]
++    assert result.total_cost == 0.0
++    assert result.normalized_cost == 0.0
++    assert result.start == (0, 0)
++    assert result.end == (2, 2)
++    assert result.visited_cells == 9
++
++
++def test_one_sided_advances_preserve_order_and_charge_gap_penalties():
++    costs = np.array([[0.0, np.inf, 0.0], [np.inf, 0.0, 0.0]])
++    options = MonotoneAlignmentOptions(advance_a_penalty=0.5, advance_b_penalty=0.25)
++
++    result = monotone_alignment(costs, options=options)
++
++    assert result.a_indices.tolist() == [0, 1, 1]
++    assert result.b_indices.tolist() == [0, 1, 2]
++    assert np.all(np.diff(result.a_indices) >= 0)
++    assert np.all(np.diff(result.b_indices) >= 0)
++    assert result.total_cost == pytest.approx(0.25)
++
++
++def test_ties_are_deterministic_and_diagonal_has_priority():
++    costs = np.zeros((2, 2))
++    options = MonotoneAlignmentOptions(advance_a_penalty=0.0, advance_b_penalty=0.0)
++
++    first = monotone_alignment(costs, options=options)
++    second = monotone_alignment(costs, options=options)
++
++    assert first.a_indices.tolist() == [0, 1]
++    assert first.b_indices.tolist() == [0, 1]
++    assert first.start == second.start
++    assert first.end == second.end
++    assert np.array_equal(first.a_indices, second.a_indices)
++    assert np.array_equal(first.b_indices, second.b_indices)
++
++
++def test_open_left_and_right_allow_unmatched_prefix_and_suffix():
++    costs = np.array([[5.0, 5.0, 5.0], [5.0, 0.0, 8.0], [5.0, 8.0, -1.0]])
++    closed = monotone_alignment(costs)
++    open_path = monotone_alignment(
++        costs,
++        options=MonotoneAlignmentOptions(open_left=True, open_right=True),
++    )
++
++    assert closed.total_cost == pytest.approx(4.0)
++    assert open_path.start == (1, 1)
++    assert open_path.end == (2, 2)
++    assert open_path.total_cost == -1.0
++
++
++def test_alignment_does_not_reverse_either_sequence():
++    costs = np.full((3, 3), 10.0)
++    costs[0, 2] = costs[1, 1] = costs[2, 0] = 0.0
++
++    result = monotone_alignment(costs)
++
++    assert np.all(np.diff(result.a_indices) >= 0)
++    assert np.all(np.diff(result.b_indices) >= 0)
++    assert result.start == (0, 0)
++    assert result.end == (2, 2)
++    assert not (
++        np.array_equal(result.a_indices, [0, 1, 2]) and np.array_equal(result.b_indices, [2, 1, 0])
++    )
++
++
++def test_work_limit_and_explicit_band_constraints():
++    with pytest.raises(AlignmentWorkLimitError, match="max_cells"):
++        monotone_alignment(np.zeros((4, 4)), options=MonotoneAlignmentOptions(max_cells=15))
++
++    result = monotone_alignment(np.zeros((3, 3)), options=MonotoneAlignmentOptions(band_width=0))
++    assert result.visited_cells == 3
++    with pytest.raises(ValueError, match="no feasible"):
++        monotone_alignment(
++            np.array([[0.0, 1.0, 1.0], [1.0, np.inf, 1.0], [1.0, 1.0, 0.0]]),
++            options=MonotoneAlignmentOptions(band_width=0),
++        )
++
++
++def test_invalid_costs_and_infeasible_matrix_are_rejected():
++    for value in (np.nan, -np.inf):
++        with pytest.raises(ValueError, match="NaN or negative infinity"):
++            monotone_alignment(np.array([[0.0, value], [0.0, 0.0]]))
++    with pytest.raises(ValueError, match="no feasible"):
++        monotone_alignment(np.full((2, 2), np.inf))
