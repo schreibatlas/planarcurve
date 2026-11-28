@@ -10,6 +10,8 @@ The reference is grouped by capability. Core modules require NumPy. Optional mod
 types
 polyline
 bezier
+cubic_path
+alignment
 trajectory
 transforms
 ```

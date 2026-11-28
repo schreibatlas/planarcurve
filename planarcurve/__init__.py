@@ -1,5 +1,21 @@
 """Planar curve and trajectory mathematics."""
 
+from .alignment import (
+    AlignmentWorkLimitError,
+    MonotoneAlignmentOptions,
+    MonotoneAlignmentResult,
+    monotone_alignment,
+)
+from .cubic_path import (
+    CubicJoinMetrics,
+    CubicPathArcMap,
+    CubicPathState,
+    cubic_join_metrics,
+    cubic_path_arc_map,
+    evaluate_cubic_path_at_arclength,
+    is_directed_g1,
+    sample_cubic_path_by_arclength,
+)
 from .descriptors import (
     TrajectoryDescriptor,
     descriptor_distance,
@@ -59,6 +75,13 @@ except ImportError:  # source tree before setuptools_scm generated _version.py
 
 __all__ = [
     "Affine2D",
+    "AlignmentWorkLimitError",
+    "MonotoneAlignmentOptions",
+    "MonotoneAlignmentResult",
+    "monotone_alignment",
+    "CubicPathArcMap",
+    "CubicPathState",
+    "CubicJoinMetrics",
     "CubicBezier",
     "CubicPath",
     "FloatArray",
@@ -95,6 +118,11 @@ __all__ = [
     "evaluate_trajectory_chain",
     "reverse_trajectory",
     "trajectory_chain_to_cubic_path",
+    "cubic_path_arc_map",
+    "evaluate_cubic_path_at_arclength",
+    "sample_cubic_path_by_arclength",
+    "cubic_join_metrics",
+    "is_directed_g1",
     "TrajectoryDescriptor",
     "transform_cubic_path",
     "descriptor_distance",
