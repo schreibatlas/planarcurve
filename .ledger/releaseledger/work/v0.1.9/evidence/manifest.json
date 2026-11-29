@@ -1,0 +1,33 @@
+{
+  "candidate_count": 1,
+  "candidates": [
+    {
+      "additions": 1340,
+      "deletions": 0,
+      "patch_file": "654cca3.patch",
+      "patch_sha256": "66ae1e6ea4ec177f017ac8750e2fa9b3c25e24f941dd73b161f4f60c3cf8896a",
+      "paths": [
+        "README.md",
+        "docs/api/fitting.md",
+        "planarcurve/fitting/__init__.py",
+        "planarcurve/fitting/chain.py",
+        "planarcurve/fitting/parameters.py",
+        "tests/test_trajectory_chain_fitting.py",
+        "tests/test_trajectory_chain_fitting_boundaries.py",
+        "tests/test_trajectory_chain_fitting_direction.py",
+        "tests/test_trajectory_chain_fitting_variation.py"
+      ],
+      "sha": "654cca3807c347d226ced2b98ec2dbc6f8df9f5f",
+      "short_sha": "654cca3",
+      "source_ref": "git:654cca3807c347d226ced2b98ec2dbc6f8df9f5f"
+    }
+  ],
+  "git_base_ref": "1940487c49820a81e462016748034d09780c0e87",
+  "git_base_sha": "1940487c49820a81e462016748034d09780c0e87",
+  "git_head_ref": "654cca3807c347d226ced2b98ec2dbc6f8df9f5f",
+  "git_head_sha": "654cca3807c347d226ced2b98ec2dbc6f8df9f5f",
+  "include_merges": "nontrivial",
+  "object_type": "git_evidence_manifest",
+  "release_version": "v0.1.9",
+  "schema_version": 1
+}

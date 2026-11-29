@@ -1,0 +1,32 @@
+schema: releaseledger.entry-batch.v1
+operation: create
+schema_version: 1
+object_type: release_entry_batch
+release_version: v0.1.9
+git_base_ref: 1940487c49820a81e462016748034d09780c0e87
+git_base_sha: 1940487c49820a81e462016748034d09780c0e87
+git_head_ref: 654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+git_head_sha: 654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+include_merges: nontrivial
+entries:
+- kind: added
+  summary: "Added joint fitting of ordered trajectory-family chains to observed polylines"
+  status: accepted
+  source_refs:
+  - git:654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+  paths:
+  - README.md
+  - docs/api/fitting.md
+  - planarcurve/fitting/__init__.py
+  - planarcurve/fitting/chain.py
+  - planarcurve/fitting/parameters.py
+  - tests/test_trajectory_chain_fitting.py
+  - tests/test_trajectory_chain_fitting_boundaries.py
+  - tests/test_trajectory_chain_fitting_direction.py
+  - tests/test_trajectory_chain_fitting_variation.py
+  sources:
+  - git:654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+  prs: []
+  issues: []
+  contributors:
+  - '@holgern'

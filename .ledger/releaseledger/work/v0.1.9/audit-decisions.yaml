@@ -1,0 +1,20 @@
+rows:
+- sha: 654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+  inspected: true
+  inspected_paths:
+  - README.md
+  - docs/api/fitting.md
+  - planarcurve/fitting/__init__.py
+  - planarcurve/fitting/chain.py
+  - planarcurve/fitting/parameters.py
+  - tests/test_trajectory_chain_fitting.py
+  - tests/test_trajectory_chain_fitting_boundaries.py
+  - tests/test_trajectory_chain_fitting_direction.py
+  - tests/test_trajectory_chain_fitting_variation.py
+  observed_behavior: "Adds a public API for jointly fitting ordered, directed trajectory-family segments to one polyline, with connected placement, inferred arc-length boundaries, and segment diagnostics."
+  public_impact: public
+  decision: accepted
+  target_entry_key: null
+  target_entry_id: null
+  notes: ''
+  stale: false

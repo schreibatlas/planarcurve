@@ -1,0 +1,37 @@
+schema_version: 1
+object_type: commit_audit_sheet
+versioning:
+  schema_version: 1
+  revision: 1
+release_version: v0.1.9
+git_base_ref: v0.1.8
+git_base_sha: 1940487c49820a81e462016748034d09780c0e87
+git_head_ref: HEAD
+git_head_sha: 654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+git_range: 1940487c49820a81e462016748034d09780c0e87..654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+commit_count: 1
+rows:
+- sha: 654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+  source_ref: git:654cca3807c347d226ced2b98ec2dbc6f8df9f5f
+  short_sha: 654cca3
+  changed_paths:
+  - README.md
+  - docs/api/fitting.md
+  - planarcurve/fitting/__init__.py
+  - planarcurve/fitting/chain.py
+  - planarcurve/fitting/parameters.py
+  - tests/test_trajectory_chain_fitting.py
+  - tests/test_trajectory_chain_fitting_boundaries.py
+  - tests/test_trajectory_chain_fitting_direction.py
+  - tests/test_trajectory_chain_fitting_variation.py
+  stats:
+    files_changed: 9
+    insertions: 1340
+    deletions: 0
+  inspected: false
+  inspected_paths: []
+  observed_behavior: ''
+  public_impact: unknown
+  decision: needs_review
+  stale: false
+  evidence_subject: 'feat: chain fitting'
