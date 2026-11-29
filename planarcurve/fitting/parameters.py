@@ -40,6 +40,54 @@ def ordered_positions_from_logits(
     return start + np.cumsum(gaps[:-1])
 
 
+def ordered_gaps_from_logits(
+    logits: ArrayLike,
+    *,
+    minimum_gap: float = 0.0,
+    total: float = 1.0,
+) -> FloatArray:
+    """Decode logits as positive gaps summing to ``total``.
+
+    Every gap is at least ``minimum_gap``. The logits are passed through a
+    numerically stable softmax after reserving that minimum from each gap.
+    """
+    values = np.asarray(logits, dtype=float)
+    if values.ndim != 1 or values.size == 0 or not np.isfinite(values).all():
+        raise ValueError("logits must be a nonempty finite 1-D array")
+    _validate_gap_domain(minimum_gap, total, values.size)
+    weights = np.exp(np.maximum(values - values.max(), -27.0))
+    return minimum_gap + weights / weights.sum() * (total - values.size * minimum_gap)
+
+
+def ordered_gaps_to_logits(
+    gaps: ArrayLike,
+    *,
+    minimum_gap: float = 0.0,
+    total: float = 1.0,
+) -> FloatArray:
+    """Encode strictly positive residual gaps as logits up to a constant."""
+    values = np.asarray(gaps, dtype=float)
+    if values.ndim != 1 or values.size == 0 or not np.isfinite(values).all():
+        raise ValueError("gaps must be a nonempty finite 1-D array")
+    _validate_gap_domain(minimum_gap, total, values.size)
+    if not np.isclose(values.sum(), total, rtol=1e-10, atol=1e-12):
+        raise ValueError("gaps must sum to total")
+    residual = values - minimum_gap
+    if np.any(residual <= 0.0):
+        raise ValueError("each gap must be greater than minimum_gap")
+    logits = np.log(residual)
+    return logits - logits[-1]
+
+
+def _validate_gap_domain(minimum_gap: float, total: float, count: int) -> None:
+    if not np.isfinite(minimum_gap) or minimum_gap < 0.0:
+        raise ValueError("minimum_gap must be nonnegative and finite")
+    if not np.isfinite(total) or total <= 0.0:
+        raise ValueError("total must be positive and finite")
+    if count * minimum_gap >= total:
+        raise ValueError("minimum_gap is too large for the number of gaps")
+
+
 def ordered_positions_to_logits(
     positions: ArrayLike,
     *,

@@ -81,6 +81,32 @@ Here `u` is normalized progress in `[0, 1]`. Heading rates are degrees per unit 
 
 Fitting requires SciPy. Spline fitting estimates shared control points with weighted sparse least squares and IRLS. Trajectory fitting uses a normalized length-1, zero-heading profile plus a similarity transform for each occurrence. See the [fitting guide](https://planarcurve.readthedocs.io/en/latest/guides/fitting.html) for residual units, endpoint policies, options, and metrics.
 
+
+## Directed family-chain fitting
+
+Fit an ordered sequence of reusable trajectory families to one observed polyline with a single connected placement. Given `observed_polyline` and family models `family_a`, `family_b`, and `family_c`:
+
+```python
+from planarcurve.fitting import (
+    TrajectoryChainSegmentModel,
+    fit_trajectory_family_chain,
+)
+
+result = fit_trajectory_family_chain(
+    observed_polyline,
+    [
+        TrajectoryChainSegmentModel("part-a", family_a),
+        TrajectoryChainSegmentModel("part-b", family_b),
+        TrajectoryChainSegmentModel("part-c", family_c),
+    ],
+)
+
+for segment in result.segments:
+    print(segment.segment_id, segment.observation_start_fraction, segment.observation_end_fraction)
+```
+
+`result.boundaries` reports each recovered join as an observation fraction and arc length. Family order and direction are used as supplied. Set `reversed=True` on a segment only when reversed traversal is intended; the fitter does not substitute families or try other orders.
+
 ## Supported spline geometry
 
 `BSplineCurve` intentionally supports clamped cubic geometry with simple interior knots, not arbitrary SciPy spline configurations. The `cubic-hermite` heading-rate mode computes shape-preserving slopes from rate knots; callers do not supply derivative values. See [spline concepts](https://planarcurve.readthedocs.io/en/latest/concepts/splines.html) for the full contract.

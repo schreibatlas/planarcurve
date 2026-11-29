@@ -1,3 +1,11 @@
+from .chain import (
+    TrajectoryChainBoundaryFit,
+    TrajectoryChainFitOptions,
+    TrajectoryChainFitResult,
+    TrajectoryChainSegmentFit,
+    TrajectoryChainSegmentModel,
+    fit_trajectory_family_chain,
+)
 from .family import (
     TrajectoryFamilyFitResult,
     TrajectoryFamilyModel,
@@ -43,6 +51,11 @@ __all__ = [
     "PolylineSplineFitResult",
     "SharedTrajectoryFitResult",
     "SplineEndpointPolicy",
+    "TrajectoryChainBoundaryFit",
+    "TrajectoryChainFitOptions",
+    "TrajectoryChainFitResult",
+    "TrajectoryChainSegmentFit",
+    "TrajectoryChainSegmentModel",
     "TrajectoryFamilyFitResult",
     "TrajectoryFamilyModel",
     "TrajectoryFitOptions",
@@ -60,6 +73,7 @@ __all__ = [
     "fit_shared_trajectory_profile",
     "fit_trajectory",
     "fit_trajectory_family",
+    "fit_trajectory_family_chain",
     "fit_trajectory_family_occurrence",
     "select_shared_trajectory_model",
     "select_trajectory_model",

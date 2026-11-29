@@ -63,6 +63,40 @@ The existing `CurveEvaluation` supplies analytic unit tangents and signed curvat
 :show-inheritance:
 :member-order: bysource
 ```
+## Directed trajectory-family chain fitting
+
+`fit_trajectory_family_chain()` jointly fits a caller-supplied ordered sequence of reusable families to one observed ordered polyline. It propagates segment poses as one connected chain, estimates arc-length boundaries with an order-preserving minimum-span parameterization, and uses one positive similarity placement. It does not search reversed observations, reverse a family implicitly, replace families, or permute the supplied sequence. A segment's `reversed=True` flag is the explicit way to request reverse traversal.
+
+Given an observation and three previously fitted family models:
+
+```python
+from planarcurve.fitting import (
+    TrajectoryChainSegmentModel,
+    fit_trajectory_family_chain,
+)
+
+result = fit_trajectory_family_chain(
+    observed_polyline,
+    [
+        TrajectoryChainSegmentModel("part-a", family_a),
+        TrajectoryChainSegmentModel("part-b", family_b),
+        TrajectoryChainSegmentModel("part-c", family_c),
+    ],
+)
+
+for segment in result.segments:
+    print(segment.segment_id, segment.observation_start_fraction, segment.observation_end_fraction)
+```
+
+Each segment result retains its family identity and independent position, heading, endpoint, turn, and variation measurements. `result.boundaries` maps occurrence joins to observation fractions and arc lengths. Inspect `success` and constraint flags before interpreting a fit; boundary stability is not estimated by the initial implementation.
+
+```{automodule} planarcurve.fitting.chain
+:members:
+:undoc-members:
+:show-inheritance:
+:member-order: bysource
+```
+
 
 ## Trajectory model selection
 
